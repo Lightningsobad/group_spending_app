@@ -1927,6 +1927,23 @@ class AppLocalizationsEn extends AppLocalizations {
   String get changePhotoAction => 'Change Photo';
 
   @override
+  String uploadingReceiptProgress(int percent) {
+    return 'Uploading image ($percent%)...';
+  }
+
+  @override
+  String get cancelScanAction => 'Cancel';
+
+  @override
+  String get retryScanAction => 'Retry scan';
+
+  @override
+  String get receiptScanFailedTitle => 'Receipt scan failed';
+
+  @override
+  String get receiptAttachedNotScanned => 'Receipt attached (not scanned)';
+
+  @override
   String splitEquallyAllMembers(int count) {
     return 'Split equally among all members ($count people)';
   }

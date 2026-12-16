@@ -1924,6 +1924,24 @@ class AppLocalizationsVi extends AppLocalizations {
   String get changePhotoAction => 'Đổi ảnh';
 
   @override
+  String uploadingReceiptProgress(int percent) {
+    return 'Đang tải ảnh lên ($percent%)...';
+  }
+
+  @override
+  String get cancelScanAction => 'Hủy';
+
+  @override
+  String get retryScanAction => 'Quét lại';
+
+  @override
+  String get receiptScanFailedTitle => 'Quét hóa đơn thất bại';
+
+  @override
+  String get receiptAttachedNotScanned =>
+      'Đã đính kèm ảnh hóa đơn (chưa quét AI)';
+
+  @override
   String splitEquallyAllMembers(int count) {
     return 'Chia đều cho tất cả thành viên ($count người)';
   }

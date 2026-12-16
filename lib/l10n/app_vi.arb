@@ -956,6 +956,18 @@
   "viewPhotoAction": "Xem ảnh",
   "retakePhotoAction": "Chụp lại",
   "changePhotoAction": "Đổi ảnh",
+  "uploadingReceiptProgress": "Đang tải ảnh lên ({percent}%)...",
+  "@uploadingReceiptProgress": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "cancelScanAction": "Hủy",
+  "retryScanAction": "Quét lại",
+  "receiptScanFailedTitle": "Quét hóa đơn thất bại",
+  "receiptAttachedNotScanned": "Đã đính kèm ảnh hóa đơn (chưa quét AI)",
   "splitEquallyAllMembers": "Chia đều cho tất cả thành viên ({count} người)",
   "@splitEquallyAllMembers": {
     "placeholders": {

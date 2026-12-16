@@ -4,9 +4,13 @@ import 'package:lucide_icons_flutter/lucide_icons.dart';
 import '../../../../core/theme/app_text_style.dart';
 import '../../../../core/theme/app_theme_colors.dart';
 import '../../../../l10n/l10n.dart';
+import '../cubit/expense_form_state.dart';
 
 class AiReceiptScannerCard extends StatelessWidget {
   final bool isScanning;
+  final ReceiptScanStatus scanStatus;
+  final double uploadProgress;
+  final String? scanErrorMessage;
   final File? receiptFile;
   final String? receiptUrl;
   final String? scanConfidence;
@@ -14,10 +18,15 @@ class AiReceiptScannerCard extends StatelessWidget {
   final VoidCallback onPickGalleryPressed;
   final VoidCallback? onRemoveReceipt;
   final VoidCallback? onViewReceipt;
+  final VoidCallback? onCancelScan;
+  final VoidCallback? onRetryScan;
 
   const AiReceiptScannerCard({
     super.key,
     required this.isScanning,
+    this.scanStatus = ReceiptScanStatus.idle,
+    this.uploadProgress = 0.0,
+    this.scanErrorMessage,
     this.receiptFile,
     this.receiptUrl,
     this.scanConfidence,
@@ -25,10 +34,23 @@ class AiReceiptScannerCard extends StatelessWidget {
     required this.onPickGalleryPressed,
     this.onRemoveReceipt,
     this.onViewReceipt,
+    this.onCancelScan,
+    this.onRetryScan,
   });
 
   bool get hasReceipt => receiptFile != null || (receiptUrl != null && receiptUrl!.trim().isNotEmpty);
   bool get isLowConfidence => scanConfidence?.toUpperCase() == 'LOW';
+
+  ReceiptScanStatus get _effectivePreviewStatus {
+    if (scanStatus != ReceiptScanStatus.idle) {
+      return scanStatus;
+    }
+    if ((scanConfidence != null && scanConfidence!.trim().isNotEmpty) ||
+        (receiptUrl != null && receiptUrl!.trim().isNotEmpty)) {
+      return isLowConfidence ? ReceiptScanStatus.lowConfidence : ReceiptScanStatus.success;
+    }
+    return ReceiptScanStatus.idle;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -105,8 +127,12 @@ class AiReceiptScannerCard extends StatelessWidget {
   }
 
   Widget _buildScanningState(AppThemeColors colors, AppLocalizations l10n) {
+    final isUploading = scanStatus == ReceiptScanStatus.uploading;
+    final percent = (uploadProgress * 100).round().clamp(0, 100);
+    final showDeterminate = isUploading && uploadProgress > 0 && uploadProgress < 1;
+
     return Container(
-      padding: const EdgeInsets.symmetric(vertical: 18, horizontal: 16),
+      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 14),
       decoration: BoxDecoration(
         color: colors.scannerHighlightBg,
         borderRadius: BorderRadius.circular(16),
@@ -118,17 +144,20 @@ class AiReceiptScannerCard extends StatelessWidget {
             width: 24,
             height: 24,
             child: CircularProgressIndicator(
+              value: showDeterminate ? uploadProgress : null,
               strokeWidth: 2.5,
               valueColor: AlwaysStoppedAnimation<Color>(colors.brandEmerald),
             ),
           ),
-          const SizedBox(width: 14),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  l10n.aiScanningReceipt,
+                  isUploading
+                      ? l10n.uploadingReceiptProgress(percent)
+                      : l10n.aiScanningReceipt,
                   style: AppTextStyle.bold(
                     fontSize: AppFontSize.secondary,
                     color: colors.scannerHighlightText,
@@ -145,6 +174,19 @@ class AiReceiptScannerCard extends StatelessWidget {
               ],
             ),
           ),
+          if (onCancelScan != null) ...[
+            const SizedBox(width: 6),
+            TextButton(
+              onPressed: onCancelScan,
+              style: TextButton.styleFrom(
+                minimumSize: const Size(48, 48),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                foregroundColor: colors.dangerText,
+                textStyle: AppTextStyle.bold(fontSize: AppFontSize.caption),
+              ),
+              child: Text(l10n.cancelScanAction),
+            ),
+          ],
         ],
       ),
     );
@@ -255,12 +297,67 @@ class AiReceiptScannerCard extends StatelessWidget {
   }
 
   Widget _buildReceiptPreview(BuildContext context, AppThemeColors colors, AppLocalizations l10n) {
+    final effectiveStatus = _effectivePreviewStatus;
+
+    final IconData statusIcon;
+    final Color statusIconColor;
+    final String statusTitle;
+    final Color statusTitleColor;
+    final String statusSubtitle;
+    final Color statusSubtitleColor;
+    final Color containerBorderColor;
+
+    switch (effectiveStatus) {
+      case ReceiptScanStatus.success:
+        statusIcon = LucideIcons.checkCircle2;
+        statusIconColor = colors.badgeSuccess;
+        statusTitle = l10n.receiptScannedAndAttached;
+        statusTitleColor = colors.textPrimary;
+        statusSubtitle = l10n.receiptAutofilledNotice;
+        statusSubtitleColor = colors.textMuted;
+        containerBorderColor = colors.cardBorder;
+      case ReceiptScanStatus.lowConfidence:
+        statusIcon = LucideIcons.alertTriangle;
+        statusIconColor = colors.badgeWarningIcon;
+        statusTitle = l10n.receiptScannedAndAttached;
+        statusTitleColor = colors.textPrimary;
+        statusSubtitle = l10n.blurryReceiptWarning;
+        statusSubtitleColor = colors.badgeWarningText;
+        containerBorderColor = colors.cardBorder;
+      case ReceiptScanStatus.failed:
+        statusIcon = LucideIcons.alertCircle;
+        statusIconColor = colors.dangerText;
+        statusTitle = l10n.receiptScanFailedTitle;
+        statusTitleColor = colors.dangerText;
+        statusSubtitle = scanErrorMessage ?? l10n.blurryReceiptWarning;
+        statusSubtitleColor = colors.dangerText;
+        containerBorderColor = colors.dangerBorder;
+      case ReceiptScanStatus.idle:
+      case ReceiptScanStatus.uploading:
+      case ReceiptScanStatus.analyzing:
+        statusIcon = LucideIcons.paperclip;
+        statusIconColor = colors.brandEmerald;
+        statusTitle = l10n.receiptAttachedNotScanned;
+        statusTitleColor = colors.textPrimary;
+        statusSubtitle = l10n.uploadReceiptHelper;
+        statusSubtitleColor = colors.textMuted;
+        containerBorderColor = colors.cardBorder;
+    }
+
+    final showRetry = receiptFile != null &&
+        onRetryScan != null &&
+        (effectiveStatus == ReceiptScanStatus.failed ||
+            effectiveStatus == ReceiptScanStatus.lowConfidence ||
+            effectiveStatus == ReceiptScanStatus.idle);
+
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: colors.surfaceMuted,
+        color: effectiveStatus == ReceiptScanStatus.failed
+            ? colors.dangerSurface
+            : colors.surfaceMuted,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: colors.cardBorder),
+        border: Border.all(color: containerBorderColor),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -317,17 +414,17 @@ class AiReceiptScannerCard extends StatelessWidget {
                     Row(
                       children: [
                         Icon(
-                          LucideIcons.checkCircle2,
+                          statusIcon,
                           size: 15,
-                          color: colors.badgeSuccess,
+                          color: statusIconColor,
                         ),
                         const SizedBox(width: 5),
                         Expanded(
                           child: Text(
-                            l10n.receiptScannedAndAttached,
+                            statusTitle,
                             style: AppTextStyle.bold(
                               fontSize: AppFontSize.caption,
-                              color: colors.textPrimary,
+                              color: statusTitleColor,
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -337,13 +434,13 @@ class AiReceiptScannerCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      isLowConfidence
-                          ? l10n.blurryReceiptWarning
-                          : l10n.receiptAutofilledNotice,
+                      statusSubtitle,
                       style: AppTextStyle.regular(
                         fontSize: AppFontSize.caption,
-                        color: isLowConfidence ? colors.badgeWarningText : colors.textMuted,
+                        color: statusSubtitleColor,
                       ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ],
                 ),
@@ -373,6 +470,18 @@ class AiReceiptScannerCard extends StatelessWidget {
             spacing: 8,
             runSpacing: 4,
             children: [
+              if (showRetry)
+                TextButton.icon(
+                  onPressed: onRetryScan,
+                  icon: const Icon(LucideIcons.refreshCw, size: 15),
+                  label: Text(l10n.retryScanAction),
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    minimumSize: const Size(60, 48),
+                    foregroundColor: colors.brandEmerald,
+                    textStyle: AppTextStyle.bold(fontSize: AppFontSize.caption),
+                  ),
+                ),
               if (onViewReceipt != null)
                 TextButton.icon(
                   onPressed: onViewReceipt,

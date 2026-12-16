@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
@@ -16,6 +17,13 @@ class ExpenseFormCubit extends Cubit<ExpenseFormState> {
   final DataSyncCoordinator? dataSyncCoordinator;
 
   static const num maxAllowedAmountVnd = 1000000000; // 1 tỷ VNĐ
+
+  CancelToken? _scanCancelToken;
+  int _activeScanRequestId = 0;
+  bool _userEditedTitleDuringScan = false;
+  bool _userEditedAmountDuringScan = false;
+  bool _userEditedNotesDuringScan = false;
+  bool _userEditedCategoryDuringScan = false;
 
   ExpenseFormCubit(
     this._repository, {
@@ -61,6 +69,7 @@ class ExpenseFormCubit extends Cubit<ExpenseFormState> {
 
   void onDigitPressed(String digit) {
     HapticFeedback.lightImpact();
+    if (state.isScanningReceipt) _userEditedAmountDuringScan = true;
     var current = state.amountDigits;
     if (current == '0') {
       current = digit;
@@ -82,6 +91,7 @@ class ExpenseFormCubit extends Cubit<ExpenseFormState> {
 
   void onTripleZeroPressed() {
     HapticFeedback.lightImpact();
+    if (state.isScanningReceipt) _userEditedAmountDuringScan = true;
     var current = state.amountDigits;
     if (current == '0' || current.isEmpty) return;
 
@@ -100,6 +110,7 @@ class ExpenseFormCubit extends Cubit<ExpenseFormState> {
 
   void onDeletePressed() {
     HapticFeedback.lightImpact();
+    if (state.isScanningReceipt) _userEditedAmountDuringScan = true;
     var current = state.amountDigits;
     if (current.length <= 1) {
       current = '0';
@@ -111,19 +122,23 @@ class ExpenseFormCubit extends Cubit<ExpenseFormState> {
 
   void onClearPressed() {
     HapticFeedback.mediumImpact();
+    if (state.isScanningReceipt) _userEditedAmountDuringScan = true;
     emit(state.copyWith(amountDigits: '0', clearMessages: true));
   }
 
   void setTitle(String value) {
+    if (state.isScanningReceipt) _userEditedTitleDuringScan = true;
     emit(state.copyWith(title: value, clearMessages: true));
   }
 
   void setNotes(String? value) {
+    if (state.isScanningReceipt) _userEditedNotesDuringScan = true;
     emit(state.copyWith(notes: value, clearMessages: true));
   }
 
   void setCategory(ExpenseCategoryType cat) {
     HapticFeedback.selectionClick();
+    if (state.isScanningReceipt) _userEditedCategoryDuringScan = true;
     emit(state.copyWith(category: cat, clearMessages: true));
   }
 
@@ -244,71 +259,169 @@ class ExpenseFormCubit extends Cubit<ExpenseFormState> {
   }
 
   Future<ReceiptScanDataModel?> scanAndPrefillReceipt(File file) async {
+    if (!(_scanCancelToken?.isCancelled ?? true)) {
+      _scanCancelToken?.cancel('superseded_by_new_scan');
+    }
+    final cancelToken = CancelToken();
+    _scanCancelToken = cancelToken;
+    final requestId = ++_activeScanRequestId;
+
+    _userEditedTitleDuringScan = false;
+    _userEditedAmountDuringScan = false;
+    _userEditedNotesDuringScan = false;
+    _userEditedCategoryDuringScan = false;
+
     emit(state.copyWith(
-      isScanningReceipt: true,
       receiptFile: file,
+      clearReceiptUrl: true,
+      clearScanConfidence: true,
+      clearScanError: true,
+      scanStatus: ReceiptScanStatus.uploading,
+      uploadProgress: 0.0,
       clearMessages: true,
     ));
 
     try {
-      final data = await _repository.scanReceipt(file);
+      final data = await _repository.scanReceipt(
+        file,
+        cancelToken: cancelToken,
+        onSendProgress: (sent, total) {
+          if (isClosed || requestId != _activeScanRequestId) return;
+          if (total > 0) {
+            final progress = (sent / total).clamp(0.0, 1.0);
+            if (progress >= 1.0) {
+              if (state.scanStatus != ReceiptScanStatus.analyzing) {
+                emit(state.copyWith(
+                  scanStatus: ReceiptScanStatus.analyzing,
+                  uploadProgress: 1.0,
+                ));
+              }
+            } else {
+              emit(state.copyWith(
+                scanStatus: ReceiptScanStatus.uploading,
+                uploadProgress: progress,
+              ));
+            }
+          }
+        },
+      );
+
+      if (isClosed || requestId != _activeScanRequestId) return null;
+
+      final isLow = data.isLowConfidence;
 
       String newAmountDigits = state.amountDigits;
-      if (data.totalAmountVnd != null && data.totalAmountVnd! > 0) {
-        newAmountDigits = data.totalAmountVnd!.round().toString();
-      } else if (data.totalAmount != null && data.totalAmount! > 0) {
-        newAmountDigits = (data.totalAmount! * 1000).round().toString();
+      if (!_userEditedAmountDuringScan && (!isLow || state.amountDigits == '0')) {
+        if (data.totalAmountVnd != null && data.totalAmountVnd! > 0) {
+          newAmountDigits = data.totalAmountVnd!.round().toString();
+        } else if (data.totalAmount != null && data.totalAmount! > 0) {
+          newAmountDigits = (data.totalAmount! * 1000).round().toString();
+        }
       }
 
-      final newTitle = (data.suggestedTitle != null && data.suggestedTitle!.trim().isNotEmpty)
-          ? data.suggestedTitle!.trim()
-          : state.title;
+      String newTitle = state.title;
+      final incomingTitle = data.suggestedTitle?.trim() ?? '';
+      if (!_userEditedTitleDuringScan && incomingTitle.isNotEmpty) {
+        if (!isLow || (state.title.trim().isEmpty && incomingTitle != 'Khoản chi mới')) {
+          newTitle = incomingTitle;
+        }
+      }
 
-      final newNotes = (data.generatedNotes != null && data.generatedNotes!.trim().isNotEmpty)
-          ? data.generatedNotes!.trim()
-          : state.notes;
+      String? newNotes = state.notes;
+      final incomingNotes = data.generatedNotes?.trim() ?? '';
+      if (!_userEditedNotesDuringScan && incomingNotes.isNotEmpty) {
+        if (!isLow || (state.notes == null || state.notes!.trim().isEmpty)) {
+          newNotes = incomingNotes;
+        }
+      }
 
-      final newCategory = (data.category != null && data.category!.trim().isNotEmpty)
+      final newCategory = (!_userEditedCategoryDuringScan &&
+              !isLow &&
+              data.category != null &&
+              data.category!.trim().isNotEmpty)
           ? ExpenseCategoryType.fromString(data.category)
           : state.category;
 
-      final newExpenseDate = (data.expenseDate != null && data.expenseDate!.trim().isNotEmpty)
+      final newExpenseDate = (!isLow &&
+              data.expenseDate != null &&
+              data.expenseDate!.trim().isNotEmpty)
           ? data.expenseDate
           : state.expenseDate;
 
-      final newReceiptUrl = data.receiptUrl ?? state.receiptUrl;
-
-      if (!isClosed) {
-        emit(state.copyWith(
-          amountDigits: newAmountDigits,
-          title: newTitle,
-          notes: newNotes,
-          category: newCategory,
-          expenseDate: newExpenseDate,
-          receiptUrl: newReceiptUrl,
-          scanConfidence: data.confidence,
-          isScanningReceipt: false,
-          clearMessages: true,
-        ));
-      }
+      emit(state.copyWith(
+        amountDigits: newAmountDigits,
+        title: newTitle,
+        notes: newNotes,
+        category: newCategory,
+        expenseDate: newExpenseDate,
+        receiptUrl: data.receiptUrl,
+        clearReceiptUrl: data.receiptUrl == null,
+        scanConfidence: data.confidence,
+        scanStatus: isLow ? ReceiptScanStatus.lowConfidence : ReceiptScanStatus.success,
+        uploadProgress: 1.0,
+        prefillVersion: state.prefillVersion + 1,
+        clearScanError: true,
+        clearMessages: true,
+      ));
       return data;
     } on AppException catch (e) {
-      if (!isClosed) {
+      if (isClosed || requestId != _activeScanRequestId) return null;
+      if (e.errorCode == 'REQUEST_CANCELLED') {
         emit(state.copyWith(
-          isScanningReceipt: false,
-          errorMessage: e.message,
+          scanStatus: ReceiptScanStatus.idle,
+          uploadProgress: 0.0,
+          clearScanError: true,
+          clearMessages: true,
         ));
+        return null;
       }
+      emit(state.copyWith(
+        scanStatus: ReceiptScanStatus.failed,
+        uploadProgress: 0.0,
+        scanErrorMessage: e.message,
+        errorMessage: e.message,
+      ));
       return null;
     } catch (e) {
-      if (!isClosed) {
-        emit(state.copyWith(
-          isScanningReceipt: false,
-          errorMessage: 'Không thể nhận diện hóa đơn: $e',
-        ));
-      }
+      if (isClosed || requestId != _activeScanRequestId) return null;
+      emit(state.copyWith(
+        scanStatus: ReceiptScanStatus.failed,
+        uploadProgress: 0.0,
+        scanErrorMessage: 'Không thể nhận diện hóa đơn. Vui lòng thử lại.',
+        errorMessage: 'Không thể nhận diện hóa đơn: $e',
+      ));
       return null;
     }
+  }
+
+  void cancelReceiptScan() {
+    _activeScanRequestId++;
+    if (!(_scanCancelToken?.isCancelled ?? true)) {
+      _scanCancelToken?.cancel('user_cancelled');
+    }
+    _scanCancelToken = null;
+    if (!isClosed) {
+      emit(state.copyWith(
+        scanStatus: ReceiptScanStatus.idle,
+        uploadProgress: 0.0,
+        clearScanError: true,
+        clearMessages: true,
+      ));
+    }
+  }
+
+  Future<ReceiptScanDataModel?> retryReceiptScan() async {
+    final file = state.receiptFile;
+    if (file == null || state.isBusy) return null;
+    return scanAndPrefillReceipt(file);
+  }
+
+  @override
+  Future<void> close() {
+    if (!(_scanCancelToken?.isCancelled ?? true)) {
+      _scanCancelToken?.cancel('cubit_closed');
+    }
+    return super.close();
   }
 
   Future<bool> submitExpense() async {

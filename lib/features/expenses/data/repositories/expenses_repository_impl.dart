@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:dio/dio.dart';
 import '../../../../core/errors/app_exception.dart';
 import '../../domain/repositories/expenses_repository.dart';
 import '../datasources/expenses_remote_data_source.dart';
@@ -94,9 +95,17 @@ class ExpensesRepositoryImpl implements ExpensesRepository {
   }
 
   @override
-  Future<ReceiptScanDataModel> scanReceipt(File file) async {
+  Future<ReceiptScanDataModel> scanReceipt(
+    File file, {
+    CancelToken? cancelToken,
+    ProgressCallback? onSendProgress,
+  }) async {
     try {
-      return await remoteDataSource.scanReceipt(file);
+      return await remoteDataSource.scanReceipt(
+        file,
+        cancelToken: cancelToken,
+        onSendProgress: onSendProgress,
+      );
     } on AppException catch (e) {
       throw _mapAppException(e);
     }

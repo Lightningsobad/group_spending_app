@@ -46,6 +46,7 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
   List<GroupMemberModel> _groupMembers = [];
   bool _isLoadingMembers = false;
   ExpenseFormCubit? _expenseFormCubit;
+  int _lastPrefillVersion = 0;
 
   @override
   void initState() {
@@ -225,9 +226,9 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
       final picker = ImagePicker();
       final picked = await picker.pickImage(
         source: source,
-        maxWidth: 2048,
-        maxHeight: 2048,
-        imageQuality: 85,
+        maxWidth: 1280,
+        maxHeight: 1280,
+        imageQuality: 78,
       );
       if (picked == null) return;
 
@@ -245,10 +246,6 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
 
       final result = await _expenseFormCubit?.scanAndPrefillReceipt(file);
       if (result != null && mounted) {
-        if (_expenseFormCubit != null) {
-          _titleCtrl.text = _expenseFormCubit!.state.title;
-          _notesCtrl.text = _expenseFormCubit!.state.notes ?? '';
-        }
         if (result.isLowConfidence) {
           AppSnackBar.show(
             context,
@@ -369,6 +366,16 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
       value: formCubit,
       child: BlocConsumer<ExpenseFormCubit, ExpenseFormState>(
         listener: (context, state) {
+          if (state.prefillVersion > _lastPrefillVersion) {
+            _lastPrefillVersion = state.prefillVersion;
+            if (_titleCtrl.text != state.title) {
+              _titleCtrl.text = state.title;
+            }
+            final targetNotes = state.notes ?? '';
+            if (_notesCtrl.text != targetNotes) {
+              _notesCtrl.text = targetNotes;
+            }
+          }
           if (state.errorMessage != null) {
             AppSnackBar.show(
               context,
@@ -482,6 +489,9 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                         // QUÉT HÓA ĐƠN AI
                         AiReceiptScannerCard(
                           isScanning: state.isScanningReceipt,
+                          scanStatus: state.scanStatus,
+                          uploadProgress: state.uploadProgress,
+                          scanErrorMessage: state.scanErrorMessage,
                           receiptFile: state.receiptFile,
                           receiptUrl: state.receiptUrl,
                           scanConfidence: state.scanConfidence,
@@ -489,6 +499,8 @@ class _AddExpenseScreenState extends State<AddExpenseScreen> {
                           onPickGalleryPressed: state.isBusy ? () {} : () => _pickReceipt(ImageSource.gallery),
                           onRemoveReceipt: state.isBusy ? () {} : cubit.removeReceipt,
                           onViewReceipt: _viewReceipt,
+                          onCancelScan: cubit.cancelReceiptScan,
+                          onRetryScan: state.isBusy ? null : cubit.retryReceiptScan,
                         ),
                         const SizedBox(height: 14),
 

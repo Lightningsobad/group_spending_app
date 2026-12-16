@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:dio/dio.dart';
 import '../../data/models/expense_enums.dart';
 import '../../data/models/expense_models.dart';
 import '../../data/models/receipt_scan_models.dart';
@@ -30,5 +31,9 @@ abstract class ExpensesRepository {
 
   Future<List<String>> getCategories();
 
-  Future<ReceiptScanDataModel> scanReceipt(File file);
+  Future<ReceiptScanDataModel> scanReceipt(
+    File file, {
+    CancelToken? cancelToken,
+    ProgressCallback? onSendProgress,
+  });
 }
