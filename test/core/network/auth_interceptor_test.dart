@@ -182,5 +182,85 @@ void main() {
         expect(callCount, 2);
       },
     );
+
+    test('Does NOT force application/json Content-Type on FormData requests', () async {
+      await tokenStorage.saveTokens(
+        accessToken: 'my_access_token',
+        refreshToken: 'my_refresh_token',
+      );
+
+      RequestOptions? capturedOptions;
+      dio.httpClientAdapter = StubAdapter((options) async {
+        capturedOptions = options;
+        return jsonResponse({'success': true});
+      });
+
+      dio.interceptors.add(
+        AuthInterceptor(
+          dio: dio,
+          tokenStorage: tokenStorage,
+          sessionCoordinator: sessionCoordinator,
+          refreshDio: refreshDio,
+        ),
+      );
+
+      final formData = FormData.fromMap({'key': 'value'});
+      await dio.post('/expenses/scan-receipt', data: formData);
+
+      expect(
+        capturedOptions?.headers['Content-Type']?.toString(),
+        isNot(contains('application/json')),
+      );
+    });
+
+    test('401 retry rebuilds fresh FormData via formDataBuilder and succeeds', () async {
+      await tokenStorage.saveTokens(
+        accessToken: 'expired_token',
+        refreshToken: 'valid_refresh',
+      );
+
+      var callCount = 0;
+      FormData? firstFormData;
+      FormData? secondFormData;
+      dio.httpClientAdapter = StubAdapter((options) async {
+        callCount++;
+        if (callCount == 1) {
+          firstFormData = options.data as FormData?;
+          return jsonResponse({'message': 'Unauthorized'}, statusCode: 401);
+        }
+        secondFormData = options.data as FormData?;
+        return jsonResponse({'success': true, 'data': {}});
+      });
+
+      refreshDio.httpClientAdapter = StubAdapter((options) async {
+        return jsonResponse({
+          'success': true,
+          'data': {'accessToken': 'fresh_token', 'refreshToken': 'valid_refresh'},
+        });
+      });
+
+      dio.interceptors.add(
+        AuthInterceptor(
+          dio: dio,
+          tokenStorage: tokenStorage,
+          sessionCoordinator: sessionCoordinator,
+          refreshDio: refreshDio,
+        ),
+      );
+
+      Future<FormData> buildFormData() async => FormData.fromMap({'field': 'abc'});
+
+      final resp = await dio.post(
+        '/expenses/scan-receipt',
+        data: await buildFormData(),
+        options: Options(extra: {'formDataBuilder': buildFormData}),
+      );
+
+      expect(resp.statusCode, 200);
+      expect(callCount, 2);
+      expect(firstFormData, isNotNull);
+      expect(secondFormData, isNotNull);
+      expect(identical(firstFormData, secondFormData), isFalse);
+    });
   });
 }

@@ -65,6 +65,8 @@ class ApiClient {
     dynamic data,
     Map<String, dynamic>? queryParameters,
     Options? options,
+    CancelToken? cancelToken,
+    ProgressCallback? onSendProgress,
   }) async {
     try {
       return await dio.post<T>(
@@ -72,6 +74,8 @@ class ApiClient {
         data: data,
         queryParameters: queryParameters,
         options: options,
+        cancelToken: cancelToken,
+        onSendProgress: onSendProgress,
       );
     } on DioException catch (e) {
       throw _handleDioError(e);
@@ -133,6 +137,13 @@ class ApiClient {
   }
 
   AppException _handleDioError(DioException error) {
+    if (error.type == DioExceptionType.cancel) {
+      return const AppException(
+        message: 'Yêu cầu đã được hủy.',
+        errorCode: 'REQUEST_CANCELLED',
+      );
+    }
+
     if (error.type == DioExceptionType.connectionTimeout ||
         error.type == DioExceptionType.sendTimeout ||
         error.type == DioExceptionType.receiveTimeout) {

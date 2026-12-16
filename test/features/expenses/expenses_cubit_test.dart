@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:group_spending_app/core/errors/app_exception.dart';
@@ -58,7 +59,11 @@ class ControllableExpensesRepository implements ExpensesRepository {
   }
 
   @override
-  Future<ReceiptScanDataModel> scanReceipt(File file) {
+  Future<ReceiptScanDataModel> scanReceipt(
+    File file, {
+    CancelToken? cancelToken,
+    ProgressCallback? onSendProgress,
+  }) {
     throw UnimplementedError();
   }
 }

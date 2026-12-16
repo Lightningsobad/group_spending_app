@@ -57,7 +57,11 @@ class AuthInterceptor extends Interceptor {
       }
     }
 
-    options.headers['Content-Type'] = 'application/json; charset=UTF-8';
+    if (options.data is FormData) {
+      options.headers.remove('Content-Type');
+    } else {
+      options.headers['Content-Type'] = 'application/json; charset=UTF-8';
+    }
     options.headers['Accept'] = 'application/json';
 
     return handler.next(options);
@@ -90,6 +94,12 @@ class AuthInterceptor extends Interceptor {
         final options = err.requestOptions;
         options.headers['Authorization'] = 'Bearer $newAccessToken';
         options.extra['is_retry'] = true;
+
+        final formDataBuilder = options.extra['formDataBuilder'];
+        if (formDataBuilder is Future<FormData> Function()) {
+          options.data = await formDataBuilder();
+          options.headers.remove('Content-Type');
+        }
 
         final retryResponse = await dio.fetch(options);
         return handler.resolve(retryResponse);

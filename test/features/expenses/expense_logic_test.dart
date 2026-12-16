@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:group_spending_app/features/expenses/data/models/expense_enums.dart';
 import 'package:group_spending_app/features/expenses/data/models/expense_models.dart';
@@ -35,7 +36,11 @@ class MockExpensesRepository implements ExpensesRepository {
   Future<List<String>> getCategories() async => [];
 
   @override
-  Future<ReceiptScanDataModel> scanReceipt(File file) async {
+  Future<ReceiptScanDataModel> scanReceipt(
+    File file, {
+    CancelToken? cancelToken,
+    ProgressCallback? onSendProgress,
+  }) async {
     throw UnimplementedError();
   }
 }

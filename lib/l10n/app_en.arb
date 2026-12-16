@@ -956,6 +956,18 @@
   "viewPhotoAction": "View Photo",
   "retakePhotoAction": "Retake",
   "changePhotoAction": "Change Photo",
+  "uploadingReceiptProgress": "Uploading image ({percent}%)...",
+  "@uploadingReceiptProgress": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "cancelScanAction": "Cancel",
+  "retryScanAction": "Retry scan",
+  "receiptScanFailedTitle": "Receipt scan failed",
+  "receiptAttachedNotScanned": "Receipt attached (not scanned)",
   "splitEquallyAllMembers": "Split equally among all members ({count} people)",
   "@splitEquallyAllMembers": {
     "placeholders": {

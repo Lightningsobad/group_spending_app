@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:io';
+import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:group_spending_app/core/errors/app_exception.dart';
 import 'package:group_spending_app/features/expenses/data/models/expense_enums.dart';
@@ -6,18 +8,31 @@ import 'package:group_spending_app/features/expenses/data/models/expense_models.
 import 'package:group_spending_app/features/expenses/data/models/receipt_scan_models.dart';
 import 'package:group_spending_app/features/expenses/domain/repositories/expenses_repository.dart';
 import 'package:group_spending_app/features/expenses/presentation/cubit/expense_form_cubit.dart';
+import 'package:group_spending_app/features/expenses/presentation/cubit/expense_form_state.dart';
 import 'package:group_spending_app/features/groups/data/models/group_model.dart';
 
 class MockExpensesRepository implements ExpensesRepository {
   ReceiptScanDataModel? scanResultToReturn;
   Exception? scanErrorToThrow;
+  Completer<ReceiptScanDataModel>? scanCompleter;
+  CancelToken? lastScanCancelToken;
+  int scanCallCount = 0;
   CreateExpenseRequest? lastCreateRequest;
   File? lastCreateReceiptFile;
   UpdateExpenseRequest? lastUpdateRequest;
   File? lastUpdateReceiptFile;
 
   @override
-  Future<ReceiptScanDataModel> scanReceipt(File file) async {
+  Future<ReceiptScanDataModel> scanReceipt(
+    File file, {
+    CancelToken? cancelToken,
+    ProgressCallback? onSendProgress,
+  }) async {
+    scanCallCount++;
+    lastScanCancelToken = cancelToken;
+    if (scanCompleter != null) {
+      return scanCompleter!.future;
+    }
     if (scanErrorToThrow != null) throw scanErrorToThrow!;
     if (scanResultToReturn != null) return scanResultToReturn!;
     throw const AppException(message: 'No scan result configured');
@@ -360,6 +375,133 @@ void main() {
       expect(success, false);
       expect(cubit.state.errorMessage, contains('Đang tải danh sách thành viên'));
       expect(repo.lastCreateRequest, isNull);
+    });
+
+    test('cancelReceiptScan cancels CancelToken, resets scanStatus to idle without errorMessage', () async {
+      final repo = MockExpensesRepository();
+      repo.scanCompleter = Completer<ReceiptScanDataModel>();
+
+      final cubit = ExpenseFormCubit(
+        repo,
+        groupId: 1,
+        members: members,
+        currentUserId: 101,
+      );
+
+      final dummyFile = File('receipt.jpg');
+      final future = cubit.scanAndPrefillReceipt(dummyFile);
+      expect(cubit.state.isScanningReceipt, true);
+      expect(cubit.state.scanStatus, ReceiptScanStatus.uploading);
+
+      cubit.cancelReceiptScan();
+      expect(repo.lastScanCancelToken?.isCancelled, true);
+      expect(cubit.state.scanStatus, ReceiptScanStatus.idle);
+      expect(cubit.state.isScanningReceipt, false);
+      expect(cubit.state.errorMessage, isNull);
+      expect(cubit.state.receiptFile, dummyFile);
+
+      // Complete late response - should be ignored due to requestId guard
+      repo.scanCompleter!.complete(const ReceiptScanDataModel(
+        suggestedTitle: 'Late Result',
+        totalAmountVnd: 99000,
+        confidence: 'HIGH',
+      ));
+      final result = await future;
+      expect(result, isNull);
+      expect(cubit.state.title, isEmpty);
+    });
+
+    test('retryReceiptScan retries with existing receiptFile and updates state to success', () async {
+      final repo = MockExpensesRepository();
+      repo.scanErrorToThrow = const AppException(
+        message: 'Dịch vụ AI tạm thời gián đoạn',
+        errorCode: 'AI_SERVICE_UNAVAILABLE',
+      );
+
+      final cubit = ExpenseFormCubit(
+        repo,
+        groupId: 1,
+        members: members,
+        currentUserId: 101,
+      );
+
+      final dummyFile = File('receipt_retry.jpg');
+      await cubit.scanAndPrefillReceipt(dummyFile);
+      expect(cubit.state.scanStatus, ReceiptScanStatus.failed);
+      expect(cubit.state.scanErrorMessage, isNotNull);
+      expect(cubit.state.receiptFile, dummyFile);
+
+      repo.scanErrorToThrow = null;
+      repo.scanResultToReturn = const ReceiptScanDataModel(
+        suggestedTitle: 'Cà phê Highlands',
+        totalAmountVnd: 85000,
+        category: 'Food',
+        confidence: 'HIGH',
+      );
+
+      final retried = await cubit.retryReceiptScan();
+      expect(retried, isNotNull);
+      expect(repo.scanCallCount, 2);
+      expect(cubit.state.scanStatus, ReceiptScanStatus.success);
+      expect(cubit.state.scanErrorMessage, isNull);
+      expect(cubit.state.title, 'Cà phê Highlands');
+      expect(cubit.state.amountDigits, '85000');
+    });
+
+    test('starting a new scan clears stale receiptUrl from previous receipt', () async {
+      final repo = MockExpensesRepository();
+      repo.scanResultToReturn = const ReceiptScanDataModel(
+        suggestedTitle: 'Hóa đơn 1',
+        totalAmountVnd: 50000,
+        confidence: 'HIGH',
+        receiptUrl: 'https://res.cloudinary.com/demo/old_receipt.jpg',
+      );
+
+      final cubit = ExpenseFormCubit(
+        repo,
+        groupId: 1,
+        members: members,
+        currentUserId: 101,
+      );
+
+      await cubit.scanAndPrefillReceipt(File('first.jpg'));
+      expect(cubit.state.receiptUrl, 'https://res.cloudinary.com/demo/old_receipt.jpg');
+
+      // New scan returns receiptUrl: null (Option A)
+      repo.scanResultToReturn = const ReceiptScanDataModel(
+        suggestedTitle: 'Hóa đơn 2',
+        totalAmountVnd: 75000,
+        confidence: 'HIGH',
+        receiptUrl: null,
+      );
+
+      await cubit.scanAndPrefillReceipt(File('second.jpg'));
+      expect(cubit.state.receiptUrl, isNull);
+      expect(cubit.state.title, 'Hóa đơn 2');
+    });
+
+    test('LOW confidence fallback Khoản chi mới does not overwrite user title or category', () async {
+      final repo = MockExpensesRepository();
+      repo.scanResultToReturn = const ReceiptScanDataModel(
+        suggestedTitle: 'Khoản chi mới',
+        category: 'Others',
+        confidence: 'LOW',
+      );
+
+      final cubit = ExpenseFormCubit(
+        repo,
+        groupId: 1,
+        members: members,
+        currentUserId: 101,
+      );
+
+      cubit.setTitle('Ăn tối nhóm');
+      cubit.setCategory(ExpenseCategoryType.food);
+
+      await cubit.scanAndPrefillReceipt(File('blurry.jpg'));
+      expect(cubit.state.scanStatus, ReceiptScanStatus.lowConfidence);
+      expect(cubit.state.title, 'Ăn tối nhóm');
+      expect(cubit.state.category, ExpenseCategoryType.food);
     });
   });
 }
