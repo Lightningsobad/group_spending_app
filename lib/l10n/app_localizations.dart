@@ -3578,6 +3578,36 @@ abstract class AppLocalizations {
   /// **'Đổi ảnh'**
   String get changePhotoAction;
 
+  /// No description provided for @uploadingReceiptProgress.
+  ///
+  /// In vi, this message translates to:
+  /// **'Đang tải ảnh lên ({percent}%)...'**
+  String uploadingReceiptProgress(int percent);
+
+  /// No description provided for @cancelScanAction.
+  ///
+  /// In vi, this message translates to:
+  /// **'Hủy'**
+  String get cancelScanAction;
+
+  /// No description provided for @retryScanAction.
+  ///
+  /// In vi, this message translates to:
+  /// **'Quét lại'**
+  String get retryScanAction;
+
+  /// No description provided for @receiptScanFailedTitle.
+  ///
+  /// In vi, this message translates to:
+  /// **'Quét hóa đơn thất bại'**
+  String get receiptScanFailedTitle;
+
+  /// No description provided for @receiptAttachedNotScanned.
+  ///
+  /// In vi, this message translates to:
+  /// **'Đã đính kèm ảnh hóa đơn (chưa quét AI)'**
+  String get receiptAttachedNotScanned;
+
   /// No description provided for @splitEquallyAllMembers.
   ///
   /// In vi, this message translates to:

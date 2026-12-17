@@ -4,6 +4,8 @@ import '../../data/models/expense_enums.dart';
 
 enum ExpenseFormStatus { initial, submitting, success, failure }
 
+enum ReceiptScanStatus { idle, uploading, analyzing, success, lowConfidence, failed }
+
 class ExpenseFormState {
   final ExpenseFormStatus status;
   final int groupId;
@@ -19,8 +21,11 @@ class ExpenseFormState {
   final File? receiptFile;
   final String? receiptUrl;
   final bool removeReceipt;
-  final bool isScanningReceipt;
+  final ReceiptScanStatus scanStatus;
+  final double uploadProgress;
+  final String? scanErrorMessage;
   final String? scanConfidence;
+  final int prefillVersion;
   final String? expenseDate;
   final bool isEditMode;
   final int? expenseIdToEdit;
@@ -42,8 +47,11 @@ class ExpenseFormState {
     this.receiptFile,
     this.receiptUrl,
     this.removeReceipt = false,
-    this.isScanningReceipt = false,
+    this.scanStatus = ReceiptScanStatus.idle,
+    this.uploadProgress = 0.0,
+    this.scanErrorMessage,
     this.scanConfidence,
+    this.prefillVersion = 0,
     this.expenseDate,
     this.isEditMode = false,
     this.expenseIdToEdit,
@@ -52,6 +60,8 @@ class ExpenseFormState {
   });
 
   bool get isSubmitting => status == ExpenseFormStatus.submitting;
+  bool get isScanningReceipt =>
+      scanStatus == ReceiptScanStatus.uploading || scanStatus == ReceiptScanStatus.analyzing;
   bool get isBusy => isSubmitting || isScanningReceipt;
   bool get canSubmit => !isBusy;
 
@@ -106,9 +116,16 @@ class ExpenseFormState {
     File? receiptFile,
     String? receiptUrl,
     bool clearReceipt = false,
+    bool clearReceiptUrl = false,
     bool? removeReceipt,
+    ReceiptScanStatus? scanStatus,
     bool? isScanningReceipt,
+    double? uploadProgress,
+    String? scanErrorMessage,
+    bool clearScanError = false,
     String? scanConfidence,
+    bool clearScanConfidence = false,
+    int? prefillVersion,
     String? expenseDate,
     bool? isEditMode,
     int? expenseIdToEdit,
@@ -128,6 +145,18 @@ class ExpenseFormState {
       effectiveRemoveReceipt = this.removeReceipt;
     }
 
+    final ReceiptScanStatus effectiveScanStatus;
+    if (clearReceipt) {
+      effectiveScanStatus = ReceiptScanStatus.idle;
+    } else if (scanStatus != null) {
+      effectiveScanStatus = scanStatus;
+    } else if (isScanningReceipt != null) {
+      effectiveScanStatus =
+          isScanningReceipt ? ReceiptScanStatus.analyzing : ReceiptScanStatus.idle;
+    } else {
+      effectiveScanStatus = this.scanStatus;
+    }
+
     return ExpenseFormState(
       status: status ?? this.status,
       groupId: groupId ?? this.groupId,
@@ -141,10 +170,17 @@ class ExpenseFormState {
       selectedParticipantUserIds: selectedParticipantUserIds ?? this.selectedParticipantUserIds,
       members: members ?? this.members,
       receiptFile: clearReceipt ? null : (receiptFile ?? this.receiptFile),
-      receiptUrl: clearReceipt ? null : (receiptUrl ?? this.receiptUrl),
+      receiptUrl: (clearReceipt || clearReceiptUrl) ? null : (receiptUrl ?? this.receiptUrl),
       removeReceipt: effectiveRemoveReceipt,
-      isScanningReceipt: isScanningReceipt ?? this.isScanningReceipt,
-      scanConfidence: clearReceipt ? null : (scanConfidence ?? this.scanConfidence),
+      scanStatus: effectiveScanStatus,
+      uploadProgress: clearReceipt ? 0.0 : (uploadProgress ?? this.uploadProgress),
+      scanErrorMessage: (clearReceipt || clearScanError)
+          ? null
+          : (scanErrorMessage ?? this.scanErrorMessage),
+      scanConfidence: (clearReceipt || clearScanConfidence)
+          ? null
+          : (scanConfidence ?? this.scanConfidence),
+      prefillVersion: prefillVersion ?? this.prefillVersion,
       expenseDate: expenseDate ?? this.expenseDate,
       isEditMode: effectiveEditMode,
       expenseIdToEdit: expenseIdToEdit ?? this.expenseIdToEdit,

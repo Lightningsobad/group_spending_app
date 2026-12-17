@@ -34,7 +34,11 @@ abstract class ExpensesRemoteDataSource {
 
   Future<List<String>> getCategories();
 
-  Future<ReceiptScanDataModel> scanReceipt(File file);
+  Future<ReceiptScanDataModel> scanReceipt(
+    File file, {
+    CancelToken? cancelToken,
+    ProgressCallback? onSendProgress,
+  });
 }
 
 class ExpensesRemoteDataSourceImpl implements ExpensesRemoteDataSource {
@@ -87,38 +91,41 @@ class ExpensesRemoteDataSourceImpl implements ExpensesRemoteDataSource {
     CreateExpenseRequest request, {
     File? receiptFile,
   }) async {
-    final formData = FormData();
-
-    formData.files.add(
-      MapEntry(
-        'data',
-        MultipartFile.fromString(
-          jsonEncode(request.toJson()),
-          contentType: DioMediaType('application', 'json'),
-        ),
-      ),
-    );
-
-    if (receiptFile != null && await receiptFile.exists()) {
-      final fileName = receiptFile.path.split(Platform.pathSeparator).last;
-      final ext = fileName.split('.').last.toLowerCase();
-      final subType = (ext == 'png') ? 'png' : 'jpeg';
-
+    Future<FormData> buildFormData() async {
+      final formData = FormData();
       formData.files.add(
         MapEntry(
-          'receipt',
-          await MultipartFile.fromFile(
-            receiptFile.path,
-            filename: fileName,
-            contentType: DioMediaType('image', subType),
+          'data',
+          MultipartFile.fromString(
+            jsonEncode(request.toJson()),
+            contentType: DioMediaType('application', 'json'),
           ),
         ),
       );
+
+      if (receiptFile != null && await receiptFile.exists()) {
+        final fileName = receiptFile.path.split(Platform.pathSeparator).last;
+        final ext = fileName.split('.').last.toLowerCase();
+        final subType = (ext == 'png') ? 'png' : 'jpeg';
+
+        formData.files.add(
+          MapEntry(
+            'receipt',
+            await MultipartFile.fromFile(
+              receiptFile.path,
+              filename: fileName,
+              contentType: DioMediaType('image', subType),
+            ),
+          ),
+        );
+      }
+      return formData;
     }
 
     final response = await _apiClient.post<Map<String, dynamic>>(
       '/groups/$groupId/expenses',
-      data: formData,
+      data: await buildFormData(),
+      options: Options(extra: {'formDataBuilder': buildFormData}),
     );
 
     final data = response.data;
@@ -134,38 +141,41 @@ class ExpensesRemoteDataSourceImpl implements ExpensesRemoteDataSource {
     UpdateExpenseRequest request, {
     File? receiptFile,
   }) async {
-    final formData = FormData();
-
-    formData.files.add(
-      MapEntry(
-        'data',
-        MultipartFile.fromString(
-          jsonEncode(request.toJson()),
-          contentType: DioMediaType('application', 'json'),
-        ),
-      ),
-    );
-
-    if (receiptFile != null && await receiptFile.exists()) {
-      final fileName = receiptFile.path.split(Platform.pathSeparator).last;
-      final ext = fileName.split('.').last.toLowerCase();
-      final subType = (ext == 'png') ? 'png' : 'jpeg';
-
+    Future<FormData> buildFormData() async {
+      final formData = FormData();
       formData.files.add(
         MapEntry(
-          'receipt',
-          await MultipartFile.fromFile(
-            receiptFile.path,
-            filename: fileName,
-            contentType: DioMediaType('image', subType),
+          'data',
+          MultipartFile.fromString(
+            jsonEncode(request.toJson()),
+            contentType: DioMediaType('application', 'json'),
           ),
         ),
       );
+
+      if (receiptFile != null && await receiptFile.exists()) {
+        final fileName = receiptFile.path.split(Platform.pathSeparator).last;
+        final ext = fileName.split('.').last.toLowerCase();
+        final subType = (ext == 'png') ? 'png' : 'jpeg';
+
+        formData.files.add(
+          MapEntry(
+            'receipt',
+            await MultipartFile.fromFile(
+              receiptFile.path,
+              filename: fileName,
+              contentType: DioMediaType('image', subType),
+            ),
+          ),
+        );
+      }
+      return formData;
     }
 
     final response = await _apiClient.put<Map<String, dynamic>>(
       '/expenses/$expenseId',
-      data: formData,
+      data: await buildFormData(),
+      options: Options(extra: {'formDataBuilder': buildFormData}),
     );
 
     final data = response.data;
@@ -201,29 +211,39 @@ class ExpensesRemoteDataSourceImpl implements ExpensesRemoteDataSource {
   }
 
   @override
-  Future<ReceiptScanDataModel> scanReceipt(File file) async {
+  Future<ReceiptScanDataModel> scanReceipt(
+    File file, {
+    CancelToken? cancelToken,
+    ProgressCallback? onSendProgress,
+  }) async {
     final fileName = file.path.split(Platform.pathSeparator).last;
     final ext = fileName.split('.').last.toLowerCase();
     final subType = (ext == 'png') ? 'png' : (ext == 'webp') ? 'webp' : 'jpeg';
 
-    final formData = FormData();
-    formData.files.add(
-      MapEntry(
-        'file',
-        await MultipartFile.fromFile(
-          file.path,
-          filename: fileName,
-          contentType: DioMediaType('image', subType),
+    Future<FormData> buildFormData() async {
+      final formData = FormData();
+      formData.files.add(
+        MapEntry(
+          'file',
+          await MultipartFile.fromFile(
+            file.path,
+            filename: fileName,
+            contentType: DioMediaType('image', subType),
+          ),
         ),
-      ),
-    );
+      );
+      return formData;
+    }
 
     final response = await _apiClient.post<Map<String, dynamic>>(
       '/expenses/scan-receipt',
-      data: formData,
+      data: await buildFormData(),
+      cancelToken: cancelToken,
+      onSendProgress: onSendProgress,
       options: Options(
-        receiveTimeout: const Duration(seconds: 45),
-        sendTimeout: const Duration(seconds: 30),
+        receiveTimeout: const Duration(seconds: 25),
+        sendTimeout: const Duration(seconds: 15),
+        extra: {'formDataBuilder': buildFormData},
       ),
     );
 

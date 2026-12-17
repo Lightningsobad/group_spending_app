@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -128,7 +129,12 @@ class FakeExpensesRepository implements ExpensesRepository {
       throw UnimplementedError();
 
   @override
-  Future<ReceiptScanDataModel> scanReceipt(File file) async => throw UnimplementedError();
+  Future<ReceiptScanDataModel> scanReceipt(
+    File file, {
+    CancelToken? cancelToken,
+    ProgressCallback? onSendProgress,
+  }) async =>
+      throw UnimplementedError();
 }
 
 class FakeGroupsRepository implements GroupsRepository {
